@@ -3640,3 +3640,4 @@ details.srv-card.srv-det > summary.srv-card-t { margin: 0; }
 .px-tabla .px-sin td { opacity: .6; }
 .rp-mal { color: var(--danger); }
 .rp-bien { color: var(--ok); }
+.day-cell-turno { font-weight: 400; font-size: 10px; color: var(--muted); margin-left: 4px; }

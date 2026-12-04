@@ -196,7 +196,7 @@ function pintarIntroGantt() {
   if (m === "plan") {
     if (tit) tit.textContent = "Gantt de envasado y cocinas";
     cont.innerHTML = `<div class="gantt-intro">
-      <p><b>Cómo leerlo.</b> El tiempo corre de izquierda a derecha, un día por columna. Cada fila <b>TREN</b> es una línea de envasado.</p>
+      <p><b>Cómo leerlo.</b> El tiempo corre de izquierda a derecha, un <b>día de producción</b> por columna: de las 22:00 del día anterior a las 22:00, como en el instructivo (el lunes arranca el domingo a las 22:00 con el turno T1). Cada fila <b>TREN</b> es una línea de envasado.</p>
       <ul>
         <li><b>Bloques de color:</b> lo que se envasa (un color por marca), con los hL y la duración.</li>
         <li><b>Rayado gris:</b> un cambio (DPA): de líquido, de empaque, esterilización o mantenimiento programado.</li>
@@ -278,11 +278,14 @@ function renderGanttEnvasado(mergedByTrain, weekStartRaw, weeks) {
     (min, b) => (b.start.getTime() < min ? b.start.getTime() : min),
     allBlocks[0].start.getTime(),
   );
-  // El eje es el calendario real: arranca en la medianoche del primer día del
-  // plan y cada celda es un día completo. Las barras NO se corren: la primera
-  // empieza donde le toca por su hora (si el instructivo arranca a las 22:00,
-  // arranca a las 22:00 de ese día, con el resto del día vacío a su izquierda).
-  const rangeStart = medianochePlanta(Math.min(firstStart, weekStart.getTime()));
+  // El eje va por DÍA DE PRODUCCIÓN, igual que el instructivo: el lunes 30
+  // arranca el domingo 29 a las 22:00 (turno T1) y termina el lunes a las
+  // 22:00. Así cada columna es un día del instructivo y la semana empieza
+  // donde empieza en el Excel (antes se partía por medianoche y el primer día
+  // salía casi vacío, como si el plan estuviera corrido un día).
+  const DESF_PROD = 2 * 3600000;
+  const primerDiaProd = medianochePlanta(Math.min(firstStart, weekStart.getTime() - DESF_PROD) + DESF_PROD);
+  const rangeStart = new Date(primerDiaProd.getTime() - DESF_PROD);
   const totalHours = Math.max(
     24,
     Math.ceil((lastEnd - rangeStart.getTime()) / 3600000),
@@ -295,8 +298,8 @@ function renderGanttEnvasado(mergedByTrain, weekStartRaw, weeks) {
   let dayHeaderHtml =
     '<div class="lane-label" style="background:var(--bg2); border-right:1px solid var(--line);"></div>';
   for (let d = 0; d < totalDays; d++) {
-    const day = addDays(rangeStart, d);
-    dayHeaderHtml += `<div class="day-cell" style="width:${dayWidth}px;"><b>${fmtDate(day)}</b></div>`;
+    const day = addDays(primerDiaProd, d);
+    dayHeaderHtml += `<div class="day-cell" style="width:${dayWidth}px;" title="Día de producción: ${escapeHtml(fmtDate(addDays(primerDiaProd, d - 1)))} 22:00 → ${escapeHtml(fmtDate(day))} 22:00"><b>${fmtDate(day)}</b> <small class="day-cell-turno">22:00 → 22:00</small></div>`;
   }
 
   let dayLinesHtml = "";
@@ -312,11 +315,11 @@ function renderGanttEnvasado(mergedByTrain, weekStartRaw, weeks) {
     weeks.forEach((w, i) => {
       if (!w || !w.start) return;
       const wStart = new Date(
-        Date.UTC(w.start.getUTCFullYear(), w.start.getUTCMonth(), w.start.getUTCDate()),
+        Date.UTC(w.start.getUTCFullYear(), w.start.getUTCMonth(), w.start.getUTCDate()) - DESF_PROD,
       );
       const nextStart = weeks[i + 1] && weeks[i + 1].start;
       const wEndExclusive = nextStart
-        ? new Date(Date.UTC(nextStart.getUTCFullYear(), nextStart.getUTCMonth(), nextStart.getUTCDate()))
+        ? new Date(Date.UTC(nextStart.getUTCFullYear(), nextStart.getUTCMonth(), nextStart.getUTCDate()) - DESF_PROD)
         : addDays(wStart, 7);
       const left = Math.max(
         0,
