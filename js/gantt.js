@@ -193,9 +193,11 @@ function pintarIntroGantt() {
     const t = Number.isInteger(h) ? `${h} h` : `${Math.round(Math.abs(min))} min`;
     return min === 0 ? "a la misma hora" : min < 0 ? `${t} antes` : `${t} después`;
   };
+  const avF = (typeof STATE !== "undefined" && STATE && STATE.parsed && STATE.parsed.avisosFechas) || [];
+  const avisoFechas = avF.length ? `<div class="tm-aviso-fechas"><b>Se corrigieron fechas del instructivo</b><ul>${avF.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul></div>` : "";
   if (m === "plan") {
     if (tit) tit.textContent = "Gantt de envasado y cocinas";
-    cont.innerHTML = `<div class="gantt-intro">
+    cont.innerHTML = `${avisoFechas}<div class="gantt-intro">
       <p><b>Cómo leerlo.</b> El tiempo corre de izquierda a derecha, un <b>día de producción</b> por columna: de las 22:00 del día anterior a las 22:00, como en el instructivo (el lunes arranca el domingo a las 22:00 con el turno T1). Cada fila <b>TREN</b> es una línea de envasado.</p>
       <ul>
         <li><b>Bloques de color:</b> lo que se envasa (un color por marca), con los hL y la duración.</li>

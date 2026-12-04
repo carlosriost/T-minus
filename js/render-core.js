@@ -65,9 +65,14 @@ function render(parsed) {
   const weeksAlertEl = document.getElementById("weeksLoadedAlert");
   if (weeksAlertEl) {
     const sinReconocer = parsed.sheetsSinReconocer || [];
-    weeksAlertEl.innerHTML = sinReconocer.length
-      ? `<div style="border:1px solid rgba(237,28,43,.4); background:rgba(237,28,43,.08); border-radius:4px; padding:8px 14px; margin-bottom:10px; color:var(--danger); font-size:12.5px;">⚠️ ${sinReconocer.length} hoja(s) quedaron FUERA de la programación: ${sinReconocer.map(escapeHtml).join(", ")}.</div>`
-      : "";
+    const fechas = parsed.avisosFechas || [];
+    weeksAlertEl.innerHTML =
+      (sinReconocer.length
+        ? `<div style="border:1px solid rgba(237,28,43,.4); background:rgba(237,28,43,.08); border-radius:4px; padding:8px 14px; margin-bottom:10px; color:var(--danger); font-size:12.5px;">⚠️ ${sinReconocer.length} hoja(s) quedaron FUERA de la programación: ${sinReconocer.map(escapeHtml).join(", ")}.</div>`
+        : "") +
+      (fechas.length
+        ? `<div style="border:1px solid rgba(217,164,0,.5); background:rgba(217,164,0,.10); border-radius:4px; padding:8px 14px; margin-bottom:10px; font-size:12.5px;">⚠️ Fechas corregidas: ${fechas.map(escapeHtml).join(" · ")}</div>`
+        : "");
   }
 
   recompute();

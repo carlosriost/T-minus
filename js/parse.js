@@ -67,7 +67,74 @@ function parseWorkbook(workbook) {
 // Combina el resultado de parseSuite360Workbook() de una o más hojas "Semana N"
 // en un solo objeto "parsed": concatena rawEvents por tren y arma la lista de
 // semanas (weeks) para marcar el inicio de cada una en el Gantt de envasado.
+// ---------------------------------------------------------------- semana ISO
+// Número de semana ISO (lunes a domingo) de una fecha.
+function semanaIsoDe(d) {
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dia = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - dia);
+  const ini = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return Math.ceil(((t - ini) / 86400000 + 1) / 7);
+}
+// Lunes de la semana ISO n del año y.
+function lunesSemanaIso(y, n) {
+  const ene4 = new Date(Date.UTC(y, 0, 4));
+  const lun1 = new Date(ene4.getTime() - ((ene4.getUTCDay() || 7) - 1) * 86400000);
+  return new Date(lun1.getTime() + (n - 1) * 7 * 86400000);
+}
+
+// Cada hoja dice qué semana es («Semana 49»). Si sus fechas caen en otra
+// semana —pasó con un instructivo cuyo «Fecha:» era de diciembre: el día 30
+// se leyó como 30 de diciembre en vez de 30 de noviembre y la semana 49
+// apareció al final del plan, después de la 52—, se corre toda la hoja al
+// lunes de la semana que dice su rótulo y se avisa. Solo corrige cuando la
+// diferencia es de días o semanas (hasta ~6 semanas); si no, solo avisa.
+function corregirFechasSemana(p) {
+  const m = String(p.weekLabel || "").match(/(\d{1,2})\s*$/) || String(p.weekLabel || "").match(/semana\s*(\d{1,2})/i);
+  const n = m ? Number(m[1]) : 0;
+  const d = p.weekStartDate;
+  if (!(n >= 1 && n <= 53) || !d || isNaN(d)) return null;
+  if (semanaIsoDe(d) === n) return null;
+  const y = d.getUTCFullYear();
+  const cands = [y - 1, y, y + 1].map((yy) => lunesSemanaIso(yy, n)).filter((l) => semanaIsoDe(l) === n);
+  if (!cands.length) return null;
+  const lun = cands.reduce((a, b) => (Math.abs(b - d) < Math.abs(a - d) ? b : a));
+  const delta = lun.getTime() - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const txt = `${p.weekLabel}: sus fechas empezaban el ${fmtDate(d)}, que no es la semana ${n}`;
+  if (Math.abs(delta) > 45 * 86400000) return `${txt}. Revise esa hoja del instructivo.`;
+  const mover = (x) => (x instanceof Date ? new Date(x.getTime() + delta) : x);
+  TRAINS.forEach((t) =>
+    ((p.rawEvents || {})[t] || []).forEach((ev) => {
+      ev.start = mover(ev.start);
+      ev.end = mover(ev.end);
+    }),
+  );
+  (p.summary || []).forEach((r) => {
+    ["start", "end", "fecha", "date"].forEach((k) => (r[k] = mover(r[k])));
+  });
+  ["weekStartDate", "explicitWeekStart", "explicitWeekEnd", "headerDate"].forEach((k) => (p[k] = mover(p[k])));
+  return `${txt}; se tomó desde el ${fmtDate(lun)}, que sí es la semana ${n}. Revise las fechas de esa hoja en el instructivo.`;
+}
+
 function mergeSuite360Weeks(parsedWeeks) {
+  const avisosFechas = [];
+  parsedWeeks.forEach((p) => {
+    const a = corregirFechasSemana(p);
+    if (a) avisosFechas.push(a);
+  });
+  // Orden real por fecha (ya corregida), no por el nombre de la hoja.
+  parsedWeeks = parsedWeeks.slice().sort((a, b) => (a.weekStartDate || 0) - (b.weekStartDate || 0));
+  // El índice de semana de cada fila sigue el orden nuevo.
+  parsedWeeks.forEach((p, i) => {
+    TRAINS.forEach((t) => ((p.rawEvents || {})[t] || []).forEach((ev) => { if (ev.semanaIdx !== undefined) ev.semanaIdx = i; }));
+    (p.summary || []).forEach((r) => { if (r.semanaIdx !== undefined) r.semanaIdx = i; });
+  });
+  const out = mergeSuite360WeeksBase(parsedWeeks);
+  out.avisosFechas = avisosFechas;
+  return out;
+}
+
+function mergeSuite360WeeksBase(parsedWeeks) {
   const weeks = parsedWeeks.map((p) => ({
     label: p.weekLabel,
     start: p.weekStartDate,
