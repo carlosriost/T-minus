@@ -59,9 +59,40 @@ function parseWorkbook(workbook) {
     const parsedWeeks = ordered.map((name) => parseSuite360Workbook(workbook, name));
     const merged = mergeSuite360Weeks(parsedWeeks);
     merged.sheetsSinReconocer = sheetsSinReconocer;
+    pasarHlDeCambios(merged);
     return merged;
   }
-  return parseLegacyWorkbook(workbook);
+  return pasarHlDeCambios(parseLegacyWorkbook(workbook));
+}
+
+// El instructivo a veces programa hL dentro de un cambio (p. ej. «DPA - Cambio
+// de líquido» con 90 hL: lo que se envasa mientras entra el líquido nuevo) y
+// los suma en «Hl TOTAL DÍA PROG.». T-minus dejaba los cambios en 0 hL y el
+// total quedaba por debajo del Excel. Esos hL se suman al bloque de
+// producción siguiente de la misma línea (el líquido que entra; si no hay, al
+// anterior) y quedan anotados en los dos bloques para verlos en el Gantt.
+function pasarHlDeCambios(parsed) {
+  const esProd = (ev) => ev.codigo && /^\d+$/.test(ev.codigo);
+  TRAINS.forEach((t) => {
+    const evs = ((parsed && parsed.rawEvents) || {})[t] || [];
+    const orden = evs.slice().sort((a, b) => a.start - b.start);
+    orden.forEach((ev, i) => {
+      const hl = Number(ev.hectolitros) || 0;
+      if (esProd(ev) || !(hl > 0)) return;
+      let dest = null;
+      for (let j = i + 1; j < orden.length && !dest; j++) if (esProd(orden[j]) && orden[j].start - ev.end < 48 * 3600000) dest = orden[j];
+      for (let j = i - 1; j >= 0 && !dest; j--) if (esProd(orden[j]) && ev.start - orden[j].end < 48 * 3600000) dest = orden[j];
+      if (!dest) return; // sin producción cerca: se dejan en el cambio
+      const antes = Number(dest.hectolitros) || 0;
+      if (antes > 0 && dest.unidades) dest.unidades = Math.round((dest.unidades * (antes + hl)) / antes);
+      dest.hectolitros = antes + hl;
+      dest.hlDeCambio = (dest.hlDeCambio || 0) + hl;
+      ev.hlEnCambio = hl;
+      ev.hlPasadoA = dest.name || dest.codigo || "";
+      ev.hectolitros = 0;
+    });
+  });
+  return parsed;
 }
 
 // Combina el resultado de parseSuite360Workbook() de una o más hojas "Semana N"
@@ -482,7 +513,9 @@ function parseSuite360Workbook(workbook, sheetName) {
           start,
           end,
           unidades: 0,
-          hectolitros: 0,
+          // hL que el instructivo programa dentro del cambio (fila «Hl
+          // ENVASADOS»); pasarHlDeCambios() los suma al bloque de producción.
+          hectolitros: Number(g.units) || 0,
         });
       }
     }
@@ -950,6 +983,11 @@ function mergeEvents(events) {
       last.end = ev.end > last.end ? ev.end : last.end;
       last.unidades += ev.unidades;
       last.hectolitros += ev.hectolitros;
+      if (ev.hlDeCambio) last.hlDeCambio = (last.hlDeCambio || 0) + ev.hlDeCambio;
+      if (ev.hlEnCambio) {
+        last.hlEnCambio = (last.hlEnCambio || 0) + ev.hlEnCambio;
+        last.hlPasadoA = last.hlPasadoA || ev.hlPasadoA;
+      }
       last.rawCount++;
     } else {
       merged.push({ ...ev, rawCount: 1, type: classify(ev) });

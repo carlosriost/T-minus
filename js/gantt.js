@@ -287,7 +287,15 @@ function renderGanttEnvasado(mergedByTrain, weekStartRaw, weeks) {
   // donde empieza en el Excel (antes se partía por medianoche y el primer día
   // salía casi vacío, como si el plan estuviera corrido un día).
   const DESF_PROD = 2 * 3600000;
-  const primerDiaProd = medianochePlanta(Math.min(firstStart, weekStart.getTime() - DESF_PROD) + DESF_PROD);
+  // Arranca en el primer día que trae algo. Suite 360 deja vacíos los días que
+  // ya pasaron (el instructivo del sábado trae la semana desde el domingo):
+  // esas columnas vacías parecían días sin producción.
+  const primerDiaProd = medianochePlanta(firstStart + DESF_PROD);
+  const diaSemana1 = medianochePlanta(weekStart.getTime());
+  const notaDiasPasados =
+    diaSemana1.getTime() < primerDiaProd.getTime()
+      ? `<p class="gantt-nota-dias">Empieza el <b>${escapeHtml(fmtDate(primerDiaProd))}</b>: el instructivo no trae envasado del ${escapeHtml(fmtDate(diaSemana1))} al ${escapeHtml(fmtDate(addDays(primerDiaProd, -1)))} (Suite 360 deja vacíos los días que ya pasaron cuando se genera).</p>`
+      : "";
   const rangeStart = new Date(primerDiaProd.getTime() - DESF_PROD);
   const totalHours = Math.max(
     24,
@@ -370,6 +378,8 @@ function renderGanttEnvasado(mergedByTrain, weekStartRaw, weeks) {
       const titleAttr = escapeHtml(
         `${b.name || b.codigo || ""} · ${fmtDateTime(b.start)} → ${fmtDateTime(b.end)} (${dur})` +
           (hlTxt ? ` · ${hlTxt} a envasar` : "") +
+          (b.hlDeCambio ? ` (incluye ${Math.round(b.hlDeCambio).toLocaleString("es-CO")} hL que el instructivo programa durante el cambio anterior)` : "") +
+          (b.hlEnCambio ? ` · El instructivo programa ${Math.round(b.hlEnCambio).toLocaleString("es-CO")} hL durante este cambio; se suman a ${b.hlPasadoA || "el bloque siguiente"}` : "") +
           (velTxt
             ? ` · Velocidad ${Math.round(vel).toLocaleString("es-CO")} hL/h` +
               (efi > 0 ? ` · Eficiencia ${Math.round(efi * 100)}%` : "") +
@@ -462,7 +472,7 @@ function renderGanttEnvasado(mergedByTrain, weekStartRaw, weeks) {
       ? htmlFilasSetpoints(mergedByTrain, rangeStart, totalWidth, dayLinesHtml)
       : "";
 
-  container.innerHTML = `
+  container.innerHTML = `${notaDiasPasados}
     <div id="ganttScroll">
       <div id="ganttWrap" style="width:${labelWidth + totalWidth}px;">
         ${weekHeaderHtml}

@@ -530,6 +530,12 @@ function avisosFechasDatos() {
         d: "El I0 sale de la foto del producto en proceso: parece que ese archivo es de otra semana. Cargue el producto en proceso de esta semana.",
         archivos: ["pp", "instructivo"],
       });
+    else if (envIni - i0 > DIA_MS_FECHAS)
+      out.push({
+        t: `El I0 (${f(i0)}) es ${nDias(envIni - i0)} anterior al primer turno del instructivo (${f(envIni)}).`,
+        d: "El instructivo es más nuevo que el producto en proceso: Suite 360 ya no trae los días que pasaron, así que entre el I0 y ese turno no hay envasado y el plan de cocinas sale corrido. Cargue un producto en proceso de la misma fecha del instructivo o posterior.",
+        archivos: ["pp", "instructivo"],
+      });
     else if (i0 - envIni > 10 * DIA_MS_FECHAS)
       out.push({
         t: `El plan de envasado empieza el ${f(envIni)}, ${nDias(i0 - envIni)} antes del I0 (${f(i0)}).`,
