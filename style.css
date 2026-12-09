@@ -3641,3 +3641,20 @@ details.srv-card.srv-det > summary.srv-card-t { margin: 0; }
 .rp-mal { color: var(--danger); }
 .rp-bien { color: var(--ok); }
 .day-cell-turno { font-weight: 400; font-size: 10px; color: var(--muted); margin-left: 4px; }
+
+/* Archivos con fechas que no concuerdan: píldora de la cabecera y tarjeta marcada */
+.tm-chip-fechas {
+  font: 600 12px var(--sans);
+  color: #7a5200;
+  background: color-mix(in srgb, var(--warn, #d9a400) 18%, transparent);
+  border: 1px solid var(--warn, #d9a400);
+  border-radius: 999px;
+  padding: 5px 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tm-chip-fechas:hover { background: color-mix(in srgb, var(--warn, #d9a400) 30%, transparent); }
+body:not(.theme-light) .tm-chip-fechas { color: #ffd76a; }
+.datos-card.fechas-mal { border-style: solid; border-color: var(--warn, #d9a400); border-left-width: 4px; }
+.datos-card.fechas-mal .dc-ico.ok { color: var(--warn, #d9a400); }
+@media (max-width: 760px) { .tm-chip-fechas { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; } }

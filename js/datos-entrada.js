@@ -118,16 +118,27 @@
   const BOTON = { instructivo: "archivo .xlsx", pp: "archivo", srv: "archivo .xlsm", pc: "archivo .xlsx" };
   function render() {
     const E = estados();
+    // Archivos cuyas fechas no concuerdan con las de otro (ver avisosFechasDatos).
+    let porArch = {};
+    try {
+      if (typeof avisosFechasPorArchivo === "function") porArch = avisosFechasPorArchivo(avisosFechasDatos().filter((a) => !a.corregido));
+    } catch (err) {
+      console.error(err);
+    }
     Object.keys(E).forEach((id) => {
       const e = E[id];
+      const malas = e.ok ? porArch[id] || [] : [];
       const box = $("datEstado-" + id);
       const card = box && box.closest(".datos-card");
       if (!box) return;
-      if (card) card.classList.toggle("ok", e.ok);
+      if (card) {
+        card.classList.toggle("ok", e.ok && !malas.length);
+        card.classList.toggle("fechas-mal", malas.length > 0);
+      }
       let html;
       if (id === "srv" && e.ocupado) html = `<div class="dc-linea curso"><span class="dc-ico">…</span><div><b>${esc(e.progreso)}</b><small>Puede tardar hasta un minuto; no cierre la pestaña.</small></div></div>`;
       else if (e.ok)
-        html = `<div class="dc-linea"><span class="dc-ico ok">✓</span><div><b>${esc(e.nombre || "Cargado")}</b>${e.cargado ? `<small>cargado el ${esc(fecha(e.cargado))}</small>` : ""}${e.resumen ? `<small>${esc(e.resumen)}</small>` : ""}${e.aviso ? `<small class="dc-aviso">${esc(e.aviso)}</small>` : ""}</div></div>`;
+        html = `<div class="dc-linea"><span class="dc-ico ok">✓</span><div><b>${esc(e.nombre || "Cargado")}</b>${e.cargado ? `<small>cargado el ${esc(fecha(e.cargado))}</small>` : ""}${e.resumen ? `<small>${esc(e.resumen)}</small>` : ""}${e.aviso ? `<small class="dc-aviso">${esc(e.aviso)}</small>` : ""}${malas.map((t) => `<small class="dc-aviso">⚠ Fechas: ${esc(t)}</small>`).join("")}</div></div>`;
       else html = `<div class="dc-linea"><span class="dc-ico"></span><div><b class="dc-falta">Sin cargar</b></div></div>`;
       box.innerHTML = html;
       const btn = $("datBtn-" + id);
@@ -149,6 +160,13 @@
     }
     renderResumen(E);
     teclado();
+    // La píldora de la cabecera y el aviso del Gantt se ponen al día con cada archivo.
+    try {
+      if (typeof actualizarChipFechas === "function") actualizarChipFechas();
+      if (typeof pintarIntroGantt === "function" && document.getElementById("ganttIntro")) pintarIntroGantt();
+    } catch (err) {
+      console.error(err);
+    }
     const rev = $("datosRevisionResumen");
     if (rev) rev.textContent = E.instructivo.ok ? `${E.instructivo.resumen} · SKU, hL por semana y validaciones` : "Aparece al cargar el plan de envasado";
     const det = $("datosRevision");

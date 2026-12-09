@@ -415,56 +415,244 @@ function modTMinus(ms) {
 /* ------------------------------------------------ archivos de la misma semana
    Cada archivo se carga por separado y queda guardado en el navegador, así
    que es fácil cargar el plan de envasado nuevo y quedarse con el producto en
-   proceso (y su I0) o el Programa de cocinas de semanas pasadas. Los cálculos
-   no fallan, pero salen vacíos o raros. Esto solo compara fechas y avisa; no
-   cambia ningún dato. */
+   proceso (y su I0) o el Programa de cocinas de semanas pasadas, o que una
+   hoja del instructivo se lea en otro mes. Los cálculos no fallan, pero salen
+   vacíos o raros. Esto solo compara fechas y avisa; no cambia ningún dato.
+   Cada aviso dice qué archivos toca (archivos: instructivo, pp, pc, srv) para
+   marcar sus tarjetas en «Datos de entrada». */
 const DIA_MS_FECHAS = 86400000;
+const NOMBRE_ARCHIVO_FECHAS = { instructivo: "Instructivo de envase", pp: "Producto en proceso", pc: "Programa de cocinas", srv: "Indicadores de servicios" };
+const MESES_EN_NOMBRE = {
+  enero: 0, ene: 0, febrero: 1, feb: 1, marzo: 2, mar: 2, abril: 3, abr: 3, mayo: 4, may: 4, junio: 5, jun: 5,
+  julio: 6, jul: 6, agosto: 7, ago: 7, septiembre: 8, setiembre: 8, sept: 8, sep: 8, set: 8, octubre: 9, oct: 9,
+  noviembre: 10, nov: 10, diciembre: 11, dic: 11,
+};
+
+// Fecha que trae el nombre del archivo: «…_2026-11-30_08.29.26.xlsx» o
+// «PRODUCTO_EN_PROCESO_03_DIC.xlsm». Sin año, se toma el más cercano a ref.
+function fechaEnNombreArchivo(nombre, ref) {
+  const s = String(nombre || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  let m = s.match(/(20\d\d)[-_.](\d{1,2})[-_.](\d{1,2})(?!\d)/);
+  if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  m = s.match(/(?:^|[^0-9])(\d{1,2})[\s_.-]*(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|sept|ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)(?![a-z])(?:[\s_.-]*(20\d\d))?/);
+  if (!m || +m[1] < 1 || +m[1] > 31) return null;
+  const mes = MESES_EN_NOMBRE[m[2]];
+  if (m[3]) return Date.UTC(+m[3], mes, +m[1]);
+  const r = isFinite(ref) ? new Date(ref) : new Date();
+  const y = r.getUTCFullYear();
+  return [y - 1, y, y + 1].map((yy) => Date.UTC(yy, mes, +m[1])).reduce((a, b) => (Math.abs(b - r) < Math.abs(a - r) ? b : a));
+}
+
 function avisosFechasDatos() {
   const out = [];
   if (typeof STATE === "undefined" || !STATE || !STATE.parsed) return out;
+  const p = STATE.parsed;
   const f = (ms) => fmtDateTime(new Date(ms));
-  const dias = (ms) => Math.round(ms / DIA_MS_FECHAS);
+  const fd = (ms) => fmtDate(new Date(ms));
+  const dias = (ms) => Math.round(Math.abs(ms) / DIA_MS_FECHAS);
+  const nDias = (ms) => `${dias(ms)} día${dias(ms) === 1 ? "" : "s"}`;
+  let meta = {};
+  try {
+    meta = JSON.parse(localStorage.getItem("planArchivosMeta") || "{}") || {};
+  } catch (_) {}
+  const nom = (id) => (meta[id] && meta[id].nombre) || NOMBRE_ARCHIVO_FECHAS[id];
+
+  // Rango del plan de envasado (solo bloques con hL).
   let envIni = Infinity;
+  let envFin = -Infinity;
+  const hlDia = new Map(); // día de producción (22:00 → 22:00) → hL
   try {
     bloquesProduccion().forEach((b) => {
-      if (b.hl > 0 && b.start) envIni = Math.min(envIni, b.start.getTime());
+      if (!(b.hl > 0) || !b.start) return;
+      const a = b.start.getTime();
+      const z = b.end ? b.end.getTime() : a;
+      envIni = Math.min(envIni, a);
+      envFin = Math.max(envFin, z);
+      for (let d = medianocheMs(a + 2 * 3600000); d < z + 2 * 3600000; d += DIA_MS_FECHAS) hlDia.set(d, (hlDia.get(d) || 0) + b.hl);
     });
   } catch (e) {
     console.error(e);
   }
+  const hayPlan = isFinite(envIni);
+
+  // 1) Instructivo: cada semana debe caer en la semana que dice su rótulo.
+  (p.avisosFechas || []).forEach((a) =>
+    out.push({ t: a, d: "T-minus ya la corrió a su semana. Confirme en el instructivo que las fechas de esa hoja estén bien.", archivos: ["instructivo"], corregido: true }),
+  );
+  if (typeof semanaIsoDe === "function") {
+    const ws = (p.weeks && p.weeks.length ? p.weeks : [{ label: p.weekLabel, start: p.weekStartDate }]).filter((w) => w && w.start && !isNaN(w.start));
+    ws.forEach((w) => {
+      const m = String(w.label || "").match(/semana\s*:?\s*(\d{1,2})/i);
+      if (!m) return;
+      const n = Number(m[1]);
+      // Se mira el mediodía del primer día: el lunes arranca el domingo a las 22:00.
+      const ref = new Date(medianocheMs(new Date(w.start).getTime() + 2 * 3600000) + 12 * 3600000);
+      const iso = semanaIsoDe(ref);
+      if (iso !== n)
+        out.push({
+          t: `En el instructivo, la «Semana ${n}» quedó con fechas desde el ${fd(ref.getTime())}, que es la semana ${iso}.`,
+          d: "Una hoja del instructivo se leyó en otro mes o año (pasa cuando la «Fecha:» del encabezado es de otro mes). Revise las fechas de esa hoja y vuelva a cargarlo.",
+          archivos: ["instructivo"],
+        });
+    });
+  }
+  // 2) Instructivo: la fecha de su nombre contra las fechas del plan.
+  const fIns = fechaEnNombreArchivo(meta.instructivo && meta.instructivo.nombre, hayPlan ? envIni : null);
+  if (fIns != null && hayPlan) {
+    if (envIni - fIns > 9 * DIA_MS_FECHAS || fIns - envIni > 9 * DIA_MS_FECHAS)
+      out.push({
+        t: `El instructivo «${nom("instructivo")}» es del ${fd(fIns)}, pero su plan empieza el ${f(envIni)} (${nDias(envIni - fIns)} ${envIni > fIns ? "después" : "antes"}).`,
+        d: "Las fechas del plan no concuerdan con el día en que se generó el instructivo. Revise que las hojas de cada semana tengan sus fechas bien.",
+        archivos: ["instructivo"],
+      });
+  }
+  // 3) Instructivo: días sin nada de envasado en medio del plan.
+  if (hayPlan && hlDia.size) {
+    const huecos = [];
+    const d0 = Math.min(...hlDia.keys());
+    const d1 = Math.max(...hlDia.keys());
+    for (let d = d0; d <= d1; d += DIA_MS_FECHAS) if (!hlDia.get(d)) huecos.push(d);
+    if (huecos.length)
+      out.push({
+        t: `El plan de envasado no tiene nada que envasar ${huecos.length === 1 ? "el" : "los días"} ${huecos.slice(0, 6).map(fd).join(", ")}${huecos.length > 6 ? ` y ${huecos.length - 6} más` : ""}, aunque hay envasado antes y después.`,
+        d: "Si no es una parada de toda la planta, es probable que una semana del instructivo se haya leído en otras fechas.",
+        archivos: ["instructivo"],
+      });
+  }
+
+  // 4) Producto en proceso: su I0 contra el plan y contra la fecha de su nombre.
   const i0d = typeof getI0Date === "function" ? getI0Date() : null;
   const i0 = i0d && !isNaN(i0d) ? i0d.getTime() : null;
-  if (i0 != null && isFinite(envIni)) {
+  if (i0 != null && hayPlan) {
     if (envIni - i0 > 7 * DIA_MS_FECHAS)
       out.push({
-        t: `El I0 (${f(i0)}) es ${dias(envIni - i0)} días anterior al plan de envasado, que empieza el ${f(envIni)}.`,
+        t: `El I0 (${f(i0)}) es ${nDias(envIni - i0)} anterior al plan de envasado, que empieza el ${f(envIni)}.`,
         d: "El I0 sale de la foto del producto en proceso: parece que ese archivo es de otra semana. Cargue el producto en proceso de esta semana.",
+        archivos: ["pp", "instructivo"],
       });
     else if (i0 - envIni > 10 * DIA_MS_FECHAS)
       out.push({
-        t: `El plan de envasado empieza el ${f(envIni)}, ${dias(i0 - envIni)} días antes del I0 (${f(i0)}).`,
+        t: `El plan de envasado empieza el ${f(envIni)}, ${nDias(i0 - envIni)} antes del I0 (${f(i0)}).`,
         d: "Puede ser el instructivo de semanas pasadas. Cargue el de esta semana.",
+        archivos: ["instructivo", "pp"],
+      });
+    else if (i0 > envFin)
+      out.push({
+        t: `El I0 (${f(i0)}) es posterior al final del plan de envasado (${f(envFin)}).`,
+        d: "No queda nada del plan por delante del I0. Cargue el instructivo de esta semana.",
+        archivos: ["instructivo", "pp"],
       });
   }
+  const fPP = fechaEnNombreArchivo(meta.pp && meta.pp.nombre, i0 != null ? i0 : envIni);
+  if (fPP != null && i0 != null && Math.abs(i0 - fPP) > 3 * DIA_MS_FECHAS)
+    out.push({
+      t: `El producto en proceso «${nom("pp")}» dice ${fd(fPP)} en el nombre, pero su foto (el I0) es del ${f(i0)}.`,
+      d: "Revise que la foto del inventario sea la de este archivo; el I0 se toma de ella.",
+      archivos: ["pp"],
+    });
+
+  // 5) Programa de cocinas real contra el plan y el I0.
   const pc = typeof PC !== "undefined" && PC && Array.isArray(PC.filas) ? PC.filas : null;
-  if (pc) {
-    const ult = pc.reduce((m, x) => (x.tipo === "coc" && x.inicio != null && x.inicio > m ? x.inicio : m), -Infinity);
+  if (pc && pc.length) {
+    let pcIni = Infinity;
+    let pcFin = -Infinity;
+    pc.forEach((x) => {
+      if (x.tipo !== "coc" || x.inicio == null || !isFinite(x.inicio)) return;
+      pcIni = Math.min(pcIni, x.inicio);
+      pcFin = Math.max(pcFin, x.inicio);
+    });
     const coc = ((STATE.seq && STATE.seq.rows) || []).filter((r) => r.tipo === "cocimiento" && r.start);
     const primero = coc.length ? Math.min(...coc.map((r) => r.start.getTime())) : null;
-    if (isFinite(ult) && primero != null && ult < primero)
+    if (isFinite(pcFin) && primero != null && pcFin < primero)
       out.push({
-        t: `El Programa de cocinas real llega hasta el ${f(ult)} y el plan T-minus empieza a cocinar el ${f(primero)}.`,
-        d: "No se cruzan, así que «Plan vs. real» no tiene nada que comparar. Cargue el Programa de cocinas de esta semana.",
+        t: `El Programa de cocinas real llega hasta el ${f(pcFin)} y el plan T-minus empieza a cocinar el ${f(primero)}.`,
+        d: "No se cruzan, así que «Plan vs. real» y la fila COCINAS del Gantt no tienen nada que mostrar. Cargue el Programa de cocinas de esta semana.",
+        archivos: ["pc", "instructivo"],
+      });
+    else if (isFinite(pcFin) && i0 != null && i0 - pcFin > 3 * DIA_MS_FECHAS)
+      out.push({
+        t: `El Programa de cocinas real llega hasta el ${f(pcFin)}, ${nDias(i0 - pcFin)} antes del I0 (${f(i0)}).`,
+        d: "Parece de una semana pasada. Cargue el Programa de cocinas de esta semana.",
+        archivos: ["pc", "pp"],
+      });
+    else if (isFinite(pcIni) && hayPlan && pcIni > envFin)
+      out.push({
+        t: `El Programa de cocinas real empieza el ${f(pcIni)}, después de que termina el plan de envasado (${f(envFin)}).`,
+        d: "El programa de cocinas es de semanas más adelante que el instructivo. Cargue el instructivo de esas semanas.",
+        archivos: ["pc", "instructivo"],
       });
   }
+
+  // 6) Indicadores de servicios: datos reales hasta cerca del I0.
+  const srv = window.SrvApp && typeof SrvApp.info === "function" ? SrvApp.info() : null;
+  if (srv && srv.ok && srv.hasta) {
+    const m = String(srv.hasta).match(/(\d{4})-(\d{2})-(\d{2})/);
+    const hasta = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN;
+    const ref = i0 != null ? i0 : hayPlan ? envIni : null;
+    if (isFinite(hasta) && ref != null) {
+      if (ref - hasta > 7 * DIA_MS_FECHAS)
+        out.push({
+          t: `Los Indicadores de servicios llegan hasta el ${fd(hasta)}, ${nDias(ref - hasta)} antes del ${i0 != null ? "I0" : "plan"} (${f(ref)}).`,
+          d: "Faltan los días más recientes: «Real vs. proyectado» y la carga base quedan cortos. Cargue el Excel de indicadores actualizado.",
+          archivos: ["srv", i0 != null ? "pp" : "instructivo"],
+        });
+      else if (hasta - ref > 3 * DIA_MS_FECHAS)
+        out.push({
+          t: `Los Indicadores de servicios traen datos hasta el ${fd(hasta)}, después del ${i0 != null ? "I0" : "inicio del plan"} (${f(ref)}).`,
+          d: "Los demás archivos parecen de semanas anteriores a los indicadores. Cargue el instructivo y el producto en proceso de esta semana.",
+          archivos: ["srv", i0 != null ? "pp" : "instructivo"],
+        });
+    }
+  }
   return out;
+}
+
+// Qué archivos quedaron con un aviso de fechas → texto corto para su tarjeta.
+function avisosFechasPorArchivo(av) {
+  const por = {};
+  (av || avisosFechasDatos()).forEach((a) => {
+    const otros = a.archivos.slice(1).map((x) => NOMBRE_ARCHIVO_FECHAS[x]).filter(Boolean);
+    a.archivos.forEach((id, i) => {
+      (por[id] = por[id] || []).push(i === 0 && otros.length ? `No concuerda con: ${otros.join(", ")}` : i === 0 ? "Revise sus fechas" : `No concuerda con: ${NOMBRE_ARCHIVO_FECHAS[a.archivos[0]]}`);
+    });
+  });
+  Object.keys(por).forEach((k) => (por[k] = [...new Set(por[k])]));
+  return por;
 }
 
 function htmlAvisosFechas(boton) {
   const av = avisosFechasDatos();
   if (!av.length) return "";
   const e = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  return `<div class="tm-aviso-fechas" role="status"><b>Los archivos cargados no son de la misma semana</b><ul>${av
+  const soloCorregidos = av.every((a) => a.corregido);
+  return `<div class="tm-aviso-fechas" role="status"><b>${soloCorregidos ? "Se corrigieron fechas del instructivo" : "⚠ Las fechas de los archivos cargados no concuerdan"}</b><ul>${av
     .map((a) => `<li>${e(a.t)} <small>${e(a.d)}</small></li>`)
     .join("")}</ul>${boton ? `<button class="btn small" data-goto="view-datos">Ir a Datos de entrada →</button>` : ""}</div>`;
+}
+
+// Píldora en la cabecera, visible en todas las vistas, mientras haya avisos.
+function actualizarChipFechas() {
+  const meta = document.getElementById("weekMeta");
+  if (!meta) return;
+  let chip = document.getElementById("tmChipFechas");
+  let av = [];
+  try {
+    av = avisosFechasDatos().filter((a) => !a.corregido);
+  } catch (e) {
+    console.error(e);
+  }
+  if (!av.length) {
+    if (chip) chip.remove();
+    return;
+  }
+  if (!chip) {
+    chip = document.createElement("button");
+    chip.id = "tmChipFechas";
+    chip.type = "button";
+    chip.className = "tm-chip-fechas";
+    chip.setAttribute("data-goto", "view-datos");
+    meta.parentNode.insertBefore(chip, meta);
+  }
+  chip.textContent = `⚠ Las fechas de los archivos no concuerdan${av.length > 1 ? ` (${av.length})` : ""}`;
+  chip.title = av.map((a) => "• " + a.t).join("\n") + "\n\nClic para ir a Datos de entrada.";
 }

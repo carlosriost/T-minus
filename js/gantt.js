@@ -193,8 +193,9 @@ function pintarIntroGantt() {
     const t = Number.isInteger(h) ? `${h} h` : `${Math.round(Math.abs(min))} min`;
     return min === 0 ? "a la misma hora" : min < 0 ? `${t} antes` : `${t} después`;
   };
-  const avF = (typeof STATE !== "undefined" && STATE && STATE.parsed && STATE.parsed.avisosFechas) || [];
-  const avisoFechas = avF.length ? `<div class="tm-aviso-fechas"><b>Se corrigieron fechas del instructivo</b><ul>${avF.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul></div>` : "";
+  // Mismo aviso que en Inicio y Datos de entrada: semanas leídas en otras
+  // fechas, días sin envasado y archivos de semanas distintas.
+  const avisoFechas = typeof htmlAvisosFechas === "function" ? htmlAvisosFechas(true) : "";
   if (m === "plan") {
     if (tit) tit.textContent = "Gantt de envasado y cocinas";
     cont.innerHTML = `${avisoFechas}<div class="gantt-intro">

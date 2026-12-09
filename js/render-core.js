@@ -45,6 +45,7 @@ function setWeekMeta(parsed, i0) {
     (parsed.weekStartDate ? "\nPrimer día: " + fmtDate(parsed.weekStartDate) : "") +
     (parsed.headerDate ? "\nPlan enviado: " + fmtDate(parsed.headerDate) : "") +
     (i0 ? "\nI0: " + fmtDateTime(i0) : "");
+  if (typeof actualizarChipFechas === "function") actualizarChipFechas();
 }
 
 function render(parsed) {
