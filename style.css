@@ -3659,3 +3659,37 @@ body:not(.theme-light) .tm-chip-fechas { color: #ffd76a; }
 .datos-card.fechas-mal .dc-ico.ok { color: var(--warn, #d9a400); }
 @media (max-width: 760px) { .tm-chip-fechas { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; } }
 .gantt-nota-dias { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); }
+
+/* Modulación (Excel «DB Modulación»): reglas de arranque y parada */
+.dm-reglas-grid { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; margin: 8px 0; }
+.dm-reglas-grid table { width: auto; min-width: 260px; }
+.dm-reglas-grid > div { flex: 1 1 280px; }
+.dm-reglas-grid p { margin: 0 0 8px; }
+.dm-tol { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.dm-tol input { width: 70px; }
+.dm-ley { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; margin-top: 6px; }
+.dm-ok { color: var(--ok); }
+.dm-mas { color: var(--danger, #d9534f); }
+.dm-menos { color: #b77900; }
+body:not(.theme-light) .dm-menos { color: #ffc14d; }
+.dm-sin, .dm-na { color: var(--muted); }
+.dm-tabla td.dm-c { white-space: nowrap; }
+.dm-tabla td.dm-c small { color: var(--muted); }
+.dm-tabla td.dm-c .dm-desv { color: inherit; font-weight: 700; margin-left: 4px; }
+.dm-tabla td.dm-mas { background: color-mix(in srgb, var(--danger, #d9534f) 10%, transparent); }
+.dm-tabla td.dm-menos { background: color-mix(in srgb, #f0ad4e 12%, transparent); }
+.dm-ico { display: inline-block; width: 1em; text-align: center; font-weight: 700; }
+.dm-tabla td.n, .dm-tabla th.n { text-align: right; }
+.dm-tabla tr.dm-total td { border-top: 2px solid var(--line); font-weight: 700; }
+.dm-tabla tr.dm-sec td { background: var(--panel2); font-weight: 700; font-size: 12px; color: var(--muted); }
+.dm-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--bg2); color: var(--muted); }
+.dm-tag.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.dm-tag.bad { background: color-mix(in srgb, var(--danger, #d9534f) 16%, transparent); color: var(--danger, #d9534f); }
+.dm-sel { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+#modulacionPanel .kpis { margin: 12px 0 16px; }
+.dm-diario td, .dm-diario th { white-space: normal; }
+.dm-diario td:first-child { white-space: nowrap; }
+.dm-diario td.n { min-width: 110px; }
+.dm-revisar { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--warn, #d9a400); border-radius: 8px; font-size: 13px; }
+.dm-revisar summary { cursor: pointer; font-weight: 600; }
+.dm-revisar ul { margin: 8px 0 0; padding-left: 18px; }

@@ -26,6 +26,7 @@
     "planFiltracion", "planArchivosMeta", "planAcuerdosPonderacion", "planAcuerdosExcel", "planVelocidadesEnvasado", "planAcuerdosLogistica", "planSlaPlanta",
     "planUtilidades", "planSetpoints", "planModulacion", "planVsRealCocinas", "planTrazabilidad",
     "planRecCalificaciones", "planRecOrdenarConCal", "planAsistente", "tminus.servicios.cfg", "tminus.cargabase.formulas",
+    "planDbModulacion", "planDbModulacionCfg",
   ];
 
   const $ = (id) => document.getElementById(id);
@@ -111,11 +112,20 @@
         cargado: pc && pc.cargado ? new Date(pc.cargado).toISOString() : null,
         resumen: pc ? `${pc.filas.length.toLocaleString("es-CO")} filas leídas` : "",
       },
+      mod: (() => {
+        const m = window.ModulacionDB ? ModulacionDB.info() : { ok: false };
+        return {
+          ok: !!m.ok,
+          nombre: m.ok ? m.archivo : "",
+          cargado: m.ok ? m.cargado : null,
+          resumen: m.ok ? `${m.eventos.toLocaleString("es-CO")} paradas, arranques y ventanas · del ${m.desdeTxt} al ${m.hastaTxt}` : "",
+        };
+      })(),
     };
   }
 
   /* ------------------------------------------------------------ pintar */
-  const BOTON = { instructivo: "archivo .xlsx", pp: "archivo", srv: "archivo .xlsm", pc: "archivo .xlsx" };
+  const BOTON = { instructivo: "archivo .xlsx", pp: "archivo", srv: "archivo .xlsm", pc: "archivo .xlsx", mod: "archivo .xlsx" };
   function render() {
     const E = estados();
     // Archivos cuyas fechas no concuerdan con las de otro (ver avisosFechasDatos).
@@ -154,6 +164,11 @@
       $("datMsg-srv").textContent = m;
       $("datMsg-srv").classList.toggle("error", /^(Error|No se pudo)/.test(m));
     }
+    if ($("datMsg-mod")) {
+      const m = window.ModulacionDB ? ModulacionDB.info().msg || "" : "";
+      $("datMsg-mod").textContent = m;
+      $("datMsg-mod").classList.toggle("error", /^(Error|No se pudo)/.test(m));
+    }
     if ($("datMsg-pc")) {
       $("datMsg-pc").textContent = msg.pc;
       $("datMsg-pc").classList.toggle("error", /^(Error|No se pudo)/.test(msg.pc));
@@ -185,14 +200,15 @@
   function renderResumen(E) {
     const cont = $("datosResumen");
     if (!cont) return;
-    const lista = [E.instructivo, E.pp, E.srv, E.pc];
+    const lista = [E.instructivo, E.pp, E.srv, E.pc, E.mod];
     const n = lista.filter((e) => e.ok).length;
+    const N = lista.length;
     const origen = leerLS(LS_ORIGEN, null);
     const titulo = !E.instructivo.ok
       ? "Falta el plan de envasado"
-      : n === 4
-        ? "Los 4 archivos están cargados"
-        : `${n} de 4 archivos cargados`;
+      : n === N
+        ? `Los ${N} archivos están cargados`
+        : `${n} de ${N} archivos cargados`;
     const sub = origen
       ? `Vienen del paquete «${esc(origen.archivo)}»${origen.semanas ? ` (${esc(origen.semanas)})` : ""}, creado el ${esc(fecha(origen.creado))}. Quedan guardados en este navegador.`
       : E.instructivo.ok
@@ -253,6 +269,15 @@
       msg.pc = err ? "Error: " + err.message + " ¿Es el «Programa_Cocinas» de Elaboración?" : "";
       render();
     });
+  });
+
+  conectarTarjeta("mod", "datFile-mod", (f) => {
+    if (!window.ModulacionDB) return;
+    if (!/\.xls[xm]?$/i.test(f.name)) {
+      $("datMsg-mod").textContent = `Error: «${f.name}» no es un Excel. Aquí va «DB Modulación».`;
+      return;
+    }
+    ModulacionDB.cargarArchivo(f, () => render());
   });
 
   /* ------------------------------------------------------------ guardar y restaurar el instructivo */
