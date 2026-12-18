@@ -160,6 +160,9 @@ function mergeSuite360Weeks(parsedWeeks) {
     TRAINS.forEach((t) => ((p.rawEvents || {})[t] || []).forEach((ev) => { if (ev.semanaIdx !== undefined) ev.semanaIdx = i; }));
     (p.summary || []).forEach((r) => { if (r.semanaIdx !== undefined) r.semanaIdx = i; });
   });
+  parsedWeeks.forEach((p) => {
+    if (p.avisoDias) avisosFechas.push(p.avisoDias);
+  });
   const out = mergeSuite360WeeksBase(parsedWeeks);
   out.avisosFechas = avisosFechas;
   return out;
@@ -597,6 +600,7 @@ function parseLegacyWorkbook(workbook) {
       ...unica,
       weeks: [{ label: unica.weekLabel, start: unica.weekStartDate, end: unica.explicitWeekEnd }],
       sheetsSinReconocer: avisos,
+      avisosFechas: unica.avisoDias ? [unica.avisoDias] : [],
     };
   }
   // Con varias semanas, la etiqueta larga de cada hoja ("SEMANA: Del 05 octubre
@@ -805,24 +809,37 @@ function parseLegacySheet(workbook, sheetName) {
   // coincide: «Semana 46 · Del 10 noviembre al 15 noviembre» arranca con el
   // lunes 09, y con el rótulo ese lunes quedaba contado en la semana 45.
   let primerDiaFilas = null;
-  // El nombre del día («lunes 04») manda sobre el mes: si el 04 del mes que se
-  // venía leyendo no es lunes, se busca el mes cercano en que sí lo es. Pasó
-  // con «Semana 1 · Del 28 diciembre al 10 enero» cuyas filas empiezan en
-  // «lunes 04»: se leía jueves 04 de diciembre en vez de lunes 04 de enero.
+  // El nombre del día manda sobre el número cuando no coinciden. Pasó en el
+  // cambio de año de Suite 360:
+  //  · «Semana 1 · Del 28 diciembre al 10 enero» con filas «lunes 04…»: se
+  //    leía jueves 04 de diciembre; es el lunes 04 de enero.
+  //  · «Semana 1» con filas «lunes 29, martes 30… domingo 04»: los números
+  //    van un día corridos (el 29/12/2026 es martes); la semana que sigue al
+  //    domingo 27 es del lunes 28 al domingo 03.
+  // Se busca la fecha con ese nombre de día más cercana a la esperada (el día
+  // siguiente al anterior, o el inicio de la semana del encabezado), entre
+  // otros meses con el mismo número o unos días antes o después.
   const DIA_SEM = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
   let fechaAnterior = null;
+  const diasCorregidos = [];
   const ajustarAlNombreDelDia = (nombre) => {
-    const dw = DIA_SEM[String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()];
+    const txt = String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const dw = DIA_SEM[txt];
     if (dw === undefined || !currentDate || currentDate.getUTCDay() === dw) return;
     const dn = currentDate.getUTCDate();
-    const ref = fechaAnterior || explicitWeekStart || headerDate || currentDate;
-    let mejor = null;
+    const esperada = fechaAnterior ? addDays(fechaAnterior, 1) : explicitWeekStart || headerDate || currentDate;
+    const cands = [];
     for (let k = -2; k <= 3; k++) {
       const c = new Date(Date.UTC(curYear, curMonth + k, dn));
-      if (c.getUTCDate() !== dn || c.getUTCDay() !== dw) continue;
-      if (!mejor || Math.abs(c - ref) < Math.abs(mejor - ref)) mejor = c;
+      if (c.getUTCDate() === dn && c.getUTCDay() === dw) cands.push(c);
     }
-    if (!mejor) return;
+    for (let k = -3; k <= 3; k++) {
+      const c = addDays(currentDate, k);
+      if (c.getUTCDay() === dw) cands.push(c);
+    }
+    const mejor = cands.reduce((a, b) => (!a || Math.abs(b - esperada) < Math.abs(a - esperada) ? b : a), null);
+    if (!mejor || Math.abs(mejor - esperada) > 45 * 86400000) return;
+    diasCorregidos.push(`«${nombre} ${String(dn).padStart(2, "0")}» → ${fmtDate(mejor)}`);
     currentDate = mejor;
     curMonth = mejor.getUTCMonth();
     curYear = mejor.getUTCFullYear();
@@ -984,6 +1001,10 @@ function parseLegacySheet(workbook, sheetName) {
   return {
     weekLabel: weekLabel.trim(),
     headerDate,
+    // Filas cuyo número de día no coincidía con su nombre (ver arriba).
+    avisoDias: diasCorregidos.length
+      ? `Hoja «${sheetName}»: el número del día no coincide con su nombre; se tomó el nombre (${diasCorregidos.slice(0, 3).join(", ")}${diasCorregidos.length > 3 ? ` y ${diasCorregidos.length - 3} más` : ""}). Revise esa hoja en el instructivo.`
+      : null,
     weekStartDate: primerDiaFilas || firstDayDate || headerDate,
     explicitWeekStart,
     explicitWeekEnd,
