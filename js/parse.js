@@ -727,8 +727,15 @@ function parseLegacySheet(workbook, sheetName) {
   ) {
     const startMonth = months[wm3[2]];
     const endMonth = months[wm3[4]];
-    const endYear = headerDate.getUTCFullYear();
-    const startYear = startMonth > endMonth ? endYear - 1 : endYear;
+    // El rango no trae año: se toma el inicio más cercano a la FECHA del
+    // instructivo. Antes el año salía de FECHA y la semana que cruza de
+    // diciembre a enero («Del 28 diciembre al 10 enero», FECHA 17/12/2026)
+    // quedaba en diciembre de 2025, y «Del 04 enero…» en enero de 2026.
+    const yH = headerDate.getUTCFullYear();
+    const startYear = [yH - 1, yH, yH + 1].reduce((a, b) =>
+      Math.abs(Date.UTC(b, startMonth, Number(wm3[1])) - headerDate) < Math.abs(Date.UTC(a, startMonth, Number(wm3[1])) - headerDate) ? b : a,
+    );
+    const endYear = endMonth < startMonth ? startYear + 1 : startYear;
     explicitWeekStart = new Date(
       Date.UTC(startYear, startMonth, Number(wm3[1])),
     );
@@ -798,6 +805,28 @@ function parseLegacySheet(workbook, sheetName) {
   // coincide: «Semana 46 · Del 10 noviembre al 15 noviembre» arranca con el
   // lunes 09, y con el rótulo ese lunes quedaba contado en la semana 45.
   let primerDiaFilas = null;
+  // El nombre del día («lunes 04») manda sobre el mes: si el 04 del mes que se
+  // venía leyendo no es lunes, se busca el mes cercano en que sí lo es. Pasó
+  // con «Semana 1 · Del 28 diciembre al 10 enero» cuyas filas empiezan en
+  // «lunes 04»: se leía jueves 04 de diciembre en vez de lunes 04 de enero.
+  const DIA_SEM = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
+  let fechaAnterior = null;
+  const ajustarAlNombreDelDia = (nombre) => {
+    const dw = DIA_SEM[String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()];
+    if (dw === undefined || !currentDate || currentDate.getUTCDay() === dw) return;
+    const dn = currentDate.getUTCDate();
+    const ref = fechaAnterior || explicitWeekStart || headerDate || currentDate;
+    let mejor = null;
+    for (let k = -2; k <= 3; k++) {
+      const c = new Date(Date.UTC(curYear, curMonth + k, dn));
+      if (c.getUTCDate() !== dn || c.getUTCDay() !== dw) continue;
+      if (!mejor || Math.abs(c - ref) < Math.abs(mejor - ref)) mejor = c;
+    }
+    if (!mejor) return;
+    currentDate = mejor;
+    curMonth = mejor.getUTCMonth();
+    curYear = mejor.getUTCFullYear();
+  };
   for (let r = dataStartRow; r < aoa.length; r++) {
     const row = aoa[r] || [];
     const dayCell = row[dayCol];
@@ -826,6 +855,7 @@ function parseLegacySheet(workbook, sheetName) {
           }
           currentDate = new Date(Date.UTC(curYear, curMonth, dayNum));
           prevDayNum = dayNum;
+          ajustarAlNombreDelDia(dayCell);
         } else {
           currentDate = parsedCellDate;
           prevDayNum = currentDate.getUTCDate();
@@ -844,11 +874,13 @@ function parseLegacySheet(workbook, sheetName) {
           }
           currentDate = new Date(Date.UTC(curYear, curMonth, dayNum));
           prevDayNum = dayNum;
+          ajustarAlNombreDelDia(dayCell);
         } else {
           // Respaldo si la celda no trae un número de día válido: sigue consecutivo.
           currentDate = addDays(currentDate, 1);
         }
       }
+      fechaAnterior = currentDate;
       dayIndex++;
       if (firstDayDate === null) firstDayDate = currentDate;
       if (primerDiaFilas === null) primerDiaFilas = currentDate;
